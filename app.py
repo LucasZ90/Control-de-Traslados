@@ -1,13 +1,13 @@
-from datetime import datetime, date
 import calendar
+from datetime import date, datetime
 import io
 import json
 import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from reportlab.lib.pagesizes import letter
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 import streamlit as st
 from supabase import create_client
 
@@ -29,7 +29,8 @@ except Exception as e:
   st.stop()
 
 # --- ESTILOS VISUALES MINIMALISTAS ---
-st.markdown("""
+st.markdown(
+    """
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
@@ -38,7 +39,7 @@ st.markdown("""
         background-color: #0D1117;
         color: #E6EDF3;
     }
-    
+
     h1 {
         font-size: 1.6rem !important;
         font-weight: 700 !important;
@@ -100,14 +101,16 @@ st.markdown("""
         font-size: 0.95rem !important;
         color: #F0F6FC !important;
     }
-    
+
     [data-testid="column"] {
         width: fit-content !important;
         flex: 1 !important;
         min-width: 0 !important;
     }
     </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 TARIFA_COMPLETO = 5000
 TARIFA_MEDIO = 2500
@@ -287,6 +290,19 @@ def actualizar_valores_paciente(info):
     info["listo"] = False
 
 
+def normalizar_contactos(raw_contactos):
+  if isinstance(raw_contactos, list):
+    return raw_contactos
+  if isinstance(raw_contactos, str) and raw_contactos.strip():
+    try:
+      parsed = json.loads(raw_contactos)
+      if isinstance(parsed, list):
+        return parsed
+    except Exception:
+      return [{"numero": raw_contactos.strip(), "relacion": "Paciente"}]
+  return []
+
+
 def generar_excel_bytes(datos, es_diario=False):
   wb = openpyxl.Workbook()
   ws = wb.active
@@ -320,25 +336,28 @@ def generar_excel_bytes(datos, es_diario=False):
     for nombre, info in pacientes_dia.items():
       ws.cell(row=fila_actual, column=1, value=fecha).border = thin_border
       ws.cell(row=fila_actual, column=2, value=nombre).border = thin_border
-      ws.cell(row=fila_actual, column=3, value=info["estado"]).border = thin_border
+      ws.cell(row=fila_actual, column=3, value=info["estado"]).border = (
+          thin_border
+      )
 
       valor_num = int(info["valor"] or 0)
       celda_val = ws.cell(row=fila_actual, column=4, value=valor_num)
       celda_val.border = thin_border
       celda_val.number_format = '"$"#,##0'
-
       fila_actual += 1
 
-  ws.cell(row=fila_actual, column=3, value="TOTAL GENERAL:").font = Font(bold=True)
+  ws.cell(row=fila_actual, column=3, value="TOTAL GENERAL:").font = Font(
+      bold=True
+  )
+  fin_sum = max(2, fila_actual - 1)
   celda_total = ws.cell(
-      row=fila_actual, column=4, value=f"=SUM(D2:D{fila_actual-1})"
+      row=fila_actual, column=4, value=f"=SUM(D2:D{fin_sum})"
   )
   celda_total.font = Font(bold=True, color="1F4E78")
   celda_total.border = thin_border
   celda_total.number_format = '"$"#,##0'
 
-  column_widths = {"A": 15, "B": 25, "C": 30, "D": 15}
-  for col, width in column_widths.items():
+  for col, width in {"A": 15, "B": 25, "C": 30, "D": 15}.items():
     ws.column_dimensions[col].width = width
 
   output = io.BytesIO()
@@ -366,7 +385,7 @@ def generar_excel_historial_detallado(historial_detalle):
       bottom=Side(style="thin", color="D3D3D3"),
   )
 
-  for col_num, header in enumerate(encabezados, 1):
+  for col_num in range(1, 5):
     cell = ws.cell(row=1, column=col_num)
     cell.fill = header_fill
     cell.font = header_font
@@ -375,18 +394,19 @@ def generar_excel_historial_detallado(historial_detalle):
 
   fila_actual = 2
   for item in historial_detalle:
-    ws.cell(row=fila_actual, column=1, value=item["nombre"]).border = thin_border
+    ws.cell(row=fila_actual, column=1, value=item["nombre"]).border = (
+        thin_border
+    )
     ws.cell(row=fila_actual, column=2, value=item["fecha"]).border = thin_border
-    ws.cell(row=fila_actual, column=3, value=item["estado"]).border = thin_border
-
+    ws.cell(row=fila_actual, column=3, value=item["estado"]).border = (
+        thin_border
+    )
     celda_val = ws.cell(row=fila_actual, column=4, value=item["valor"])
     celda_val.border = thin_border
     celda_val.number_format = '"$"#,##0'
-
     fila_actual += 1
 
-  column_widths = {"A": 25, "B": 15, "C": 30, "D": 15}
-  for col, width in column_widths.items():
+  for col, width in {"A": 25, "B": 15, "C": 30, "D": 15}.items():
     ws.column_dimensions[col].width = width
 
   output = io.BytesIO()
@@ -405,8 +425,6 @@ def generar_pdf_historial_detallado(historial_detalle, titulo_reporte):
       topMargin=30,
       bottomMargin=30,
   )
-  elements = []
-
   styles = getSampleStyleSheet()
   title_style = ParagraphStyle(
       "TitleStyle",
@@ -424,24 +442,21 @@ def generar_pdf_historial_detallado(historial_detalle, titulo_reporte):
       textColor=colors.HexColor("#333333"),
   )
 
-  elements.append(Paragraph("Gestión de Traslados - Diálisis", title_style))
-  elements.append(Paragraph(titulo_reporte, normal_style))
-  elements.append(
+  elements = [
+      Paragraph("Gestión de Traslados - Diálisis", title_style),
+      Paragraph(titulo_reporte, normal_style),
       Paragraph(
           f"Fecha de emisión: {datetime.now().strftime('%d/%m/%Y')}",
           normal_style,
-      )
-  )
-  elements.append(Spacer(1, 15))
+      ),
+      Spacer(1, 15),
+  ]
 
   table_data = [["Paciente", "Fecha", "Estado / Tipo de Viaje", "Valor"]]
   for item in historial_detalle:
-    table_data.append([
-        item["nombre"],
-        item["fecha"],
-        item["estado"],
-        f"${item['valor']:,}",
-    ])
+    table_data.append(
+        [item["nombre"], item["fecha"], item["estado"], f"${item['valor']:,}"]
+    )
 
   t = Table(table_data, colWidths=[150, 90, 200, 100])
   t.setStyle(
@@ -461,29 +476,50 @@ def generar_pdf_historial_detallado(historial_detalle, titulo_reporte):
           ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
       ])
   )
-
   elements.append(t)
   doc.build(elements)
   buffer.seek(0)
   return buffer.getvalue()
 
 
-def generar_excel_planilla_matricial(datos_registros, todos_pacs, anio_sel, mes_sel):
+def generar_excel_planilla_matricial(
+    datos_registros, todos_pacs, anio_sel, mes_sel
+):
   wb = openpyxl.Workbook()
   ws = wb.active
 
   nombres_meses_dict = {
-      1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
-      5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
-      9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+      1: "Enero",
+      2: "Febrero",
+      3: "Marzo",
+      4: "Abril",
+      5: "Mayo",
+      6: "Junio",
+      7: "Julio",
+      8: "Agosto",
+      9: "Septiembre",
+      10: "Octubre",
+      11: "Noviembre",
+      12: "Diciembre",
   }
   nombre_mes_str = nombres_meses_dict.get(mes_sel, "Mes")
   ws.title = f"Planilla {nombre_mes_str}"
 
-  header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
-  total_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
-  header_font = Font(color="FFFFFF", bold=True, size=10)
-  total_font = Font(bold=True, size=10, color="1F4E78")
+  # Impresión horizontal en una sola hoja de ancho
+  ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+  ws.page_setup.paperSize = ws.PAPERSIZE_A4
+  ws.sheet_properties.pageSetUpPr.fitToPage = True
+  ws.page_setup.fitToWidth = 1
+  ws.page_setup.fitToHeight = 0
+
+  header_fill = PatternFill(
+      start_color="1F4E78", end_color="1F4E78", fill_type="solid"
+  )
+  total_fill = PatternFill(
+      start_color="D9E1F2", end_color="D9E1F2", fill_type="solid"
+  )
+  header_font = Font(color="FFFFFF", bold=True, size=9)
+  total_font = Font(bold=True, size=9, color="1F4E78")
 
   thin_border = Border(
       left=Side(style="thin", color="D3D3D3"),
@@ -496,287 +532,169 @@ def generar_excel_planilla_matricial(datos_registros, todos_pacs, anio_sel, mes_
   tts_nombres = [p["nombre"] for p in todos_pacs if p.get("grupo") == "TTS"]
 
   dias_mes_total = calendar.monthrange(anio_sel, mes_sel)[1]
-
-  fechas_g1, dias_g1 = [], []
-  fechas_g2, dias_g2 = [], []
+  fechas_g, dias_g = [], []
   letras_dias = {0: "L", 1: "M", 2: "M", 3: "J", 4: "V", 5: "S", 6: "D"}
 
   for dia in range(1, dias_mes_total + 1):
     dt_obj = date(anio_sel, mes_sel, dia)
-    w_day = dt_obj.weekday()
-    if w_day != 6:  # Excluir domingos
-      fechas_g1.append(dia)
-      dias_g1.append(letras_dias[w_day])
-      fechas_g2.append(dia)
-      dias_g2.append(letras_dias[w_day])
+    if dt_obj.weekday() != 6:
+      fechas_g.append(dia)
+      dias_g.append(letras_dias[dt_obj.weekday()])
 
-  col_total_viajes_g1 = len(fechas_g1) + 3
-  col_total_pesos_g1 = len(fechas_g1) + 4
+  col_total_viajes = len(fechas_g) + 3
+  col_total_pesos = len(fechas_g) + 4
 
-  # --- TABLA 1: GRUPO 1 ---
-  titulo_tabla_1 = f"{nombre_mes_str.upper()}-{anio_sel}"
-  ws.cell(row=1, column=1, value=titulo_tabla_1).font = Font(bold=True)
+  def construir_bloque(fila_inicio, titulo_grupo, nombres_grupo, lbl_total):
+    ws.cell(
+        row=fila_inicio, column=1, value=f"{nombre_mes_str.upper()}-{anio_sel}"
+    ).font = Font(bold=True, size=9)
 
-  ws.cell(row=1, column=2, value="Fecha").fill = header_fill
-  for idx, d in enumerate(dias_g1, start=3):
-    cell = ws.cell(row=1, column=idx, value=d)
-    cell.fill = header_fill
-    cell.font = header_font
-    cell.alignment = Alignment(horizontal="center")
-    cell.border = thin_border
+    c_f = ws.cell(row=fila_inicio, column=2, value="Fecha")
+    c_f.fill, c_f.font, c_f.border = header_fill, header_font, thin_border
+    c_f.alignment = Alignment(horizontal="center")
 
-  ws.cell(row=2, column=2, value="Nombres").fill = header_fill
-  for idx, f in enumerate(fechas_g1, start=3):
-    cell = ws.cell(row=2, column=idx, value=f)
-    cell.fill = header_fill
-    cell.font = header_font
-    cell.alignment = Alignment(horizontal="center")
-    cell.border = thin_border
+    for idx, d in enumerate(dias_g, start=3):
+      cell = ws.cell(row=fila_inicio, column=idx, value=d)
+      cell.fill, cell.font, cell.border = header_fill, header_font, thin_border
+      cell.alignment = Alignment(horizontal="center")
 
-  c_tv1 = ws.cell(row=1, column=col_total_viajes_g1, value="Total Viajes")
-  c_tv1.fill = header_fill
-  c_tv1.font = header_font
-  c_tv1.alignment = Alignment(horizontal="center")
-  c_tv1.border = thin_border
+    for col_i, txt in (
+        (col_total_viajes, "Viajes"),
+        (col_total_pesos, "Pesos ($)"),
+    ):
+      c_h = ws.cell(row=fila_inicio, column=col_i, value=txt)
+      c_h.fill, c_h.font, c_h.border = header_fill, header_font, thin_border
+      c_h.alignment = Alignment(horizontal="center")
 
-  ws.cell(row=2, column=col_total_viajes_g1, value="Viajes").fill = header_fill
-  ws.cell(row=2, column=col_total_viajes_g1).font = header_font
-  ws.cell(row=2, column=col_total_viajes_g1).alignment = Alignment(horizontal="center")
-  ws.cell(row=2, column=col_total_viajes_g1).border = thin_border
+    fila_dias = fila_inicio + 1
+    c_g = ws.cell(row=fila_dias, column=2, value=titulo_grupo)
+    c_g.fill, c_g.font, c_g.border = header_fill, header_font, thin_border
 
-  c_tp1 = ws.cell(row=1, column=col_total_pesos_g1, value="Total en Pesos")
-  c_tp1.fill = header_fill
-  c_tp1.font = header_font
-  c_tp1.alignment = Alignment(horizontal="center")
-  c_tp1.border = thin_border
+    for idx, f in enumerate(fechas_g, start=3):
+      cell = ws.cell(row=fila_dias, column=idx, value=f)
+      cell.fill, cell.font, cell.border = header_fill, header_font, thin_border
+      cell.alignment = Alignment(horizontal="center")
 
-  ws.cell(row=2, column=col_total_pesos_g1, value="Pesos ($)").fill = header_fill
-  ws.cell(row=2, column=col_total_pesos_g1).font = header_font
-  ws.cell(row=2, column=col_total_pesos_g1).alignment = Alignment(horizontal="center")
-  ws.cell(row=2, column=col_total_pesos_g1).border = thin_border
+    for col_i in (col_total_viajes, col_total_pesos):
+      c_ex = ws.cell(row=fila_dias, column=col_i, value="")
+      c_ex.fill, c_ex.border = header_fill, thin_border
 
-  fila = 3
-  inicio_g1 = fila
-  for nombre in mwf_nombres:
-    ws.cell(row=fila, column=2, value=nombre).border = thin_border
+    fila = fila_dias + 1
+    inicio_datos = fila
 
-    for idx, f in enumerate(fechas_g1, start=3):
-      f_str = f"{f:02d}/{mes_sel:02d}/{anio_sel}"
-      val_num = None
+    for nombre in nombres_grupo:
+      c_n = ws.cell(row=fila, column=2, value=nombre)
+      c_n.border, c_n.font = thin_border, Font(size=9)
 
-      if f_str in datos_registros and nombre in datos_registros[f_str]:
-        info_reg = datos_registros[f_str][nombre]
-        reg_ida = info_reg.get("ida", False)
-        reg_vuelta = info_reg.get("vuelta", False)
+      for idx, f in enumerate(fechas_g, start=3):
+        f_str = f"{f:02d}/{mes_sel:02d}/{anio_sel}"
+        val_num = None
+        if f_str in datos_registros and nombre in datos_registros[f_str]:
+          info_reg = datos_registros[f_str][nombre]
+          ida = info_reg.get("ida", False)
+          vuelta = info_reg.get("vuelta", False)
+          if ida and vuelta:
+            val_num = 1
+          elif ida or vuelta:
+            val_num = 0.5
+        c = ws.cell(row=fila, column=idx, value=val_num)
+        c.border, c.font = thin_border, Font(size=9)
+        c.alignment = Alignment(horizontal="center")
+        if val_num is not None:
+          c.number_format = "0.0"
 
-        if reg_ida and reg_vuelta:
-          val_num = 1
-        elif reg_ida or reg_vuelta:
-          val_num = 0.5
+      col_ini = openpyxl.utils.get_column_letter(3)
+      col_fin = openpyxl.utils.get_column_letter(len(fechas_g) + 2)
+      col_tv_let = openpyxl.utils.get_column_letter(col_total_viajes)
 
-      c = ws.cell(row=fila, column=idx, value=val_num)
-      c.border = thin_border
-      c.alignment = Alignment(horizontal="center")
-      if val_num is not None:
-        c.number_format = '0.0'
+      c_v = ws.cell(
+          row=fila,
+          column=col_total_viajes,
+          value=f"=SUM({col_ini}{fila}:{col_fin}{fila})",
+      )
+      c_v.border, c_v.font = thin_border, Font(bold=True, size=9)
+      c_v.alignment, c_v.number_format = Alignment(horizontal="center"), "0.0"
 
-    col_letra_inicio = openpyxl.utils.get_column_letter(3)
-    col_letra_fin = openpyxl.utils.get_column_letter(len(fechas_g1) + 2)
-    col_letra_tv = openpyxl.utils.get_column_letter(col_total_viajes_g1)
+      c_p = ws.cell(
+          row=fila, column=col_total_pesos, value=f"={col_tv_let}{fila}*5000"
+      )
+      c_p.border, c_p.font = thin_border, Font(bold=True, size=9)
+      c_p.alignment, c_p.number_format = Alignment(horizontal="right"), '"$"#,##0'
+      fila += 1
 
-    celda_tv = ws.cell(row=fila, column=col_total_viajes_g1, value=f"=SUM({col_letra_inicio}{fila}:{col_letra_fin}{fila})")
-    celda_tv.border = thin_border
-    celda_tv.alignment = Alignment(horizontal="center")
-    celda_tv.font = Font(bold=True)
-    celda_tv.number_format = '0.0'
+    fin_datos = max(inicio_datos, fila - 1)
+    c_tl = ws.cell(row=fila, column=2, value=lbl_total)
+    c_tl.fill, c_tl.font, c_tl.border = total_fill, total_font, thin_border
 
-    celda_tp = ws.cell(row=fila, column=col_total_pesos_g1, value=f"={col_letra_tv}{fila}*5000")
-    celda_tp.border = thin_border
-    celda_tp.alignment = Alignment(horizontal="right")
-    celda_tp.font = Font(bold=True)
-    celda_tp.number_format = '"$"#,##0'
+    for idx in range(3, len(fechas_g) + 3):
+      col_let = openpyxl.utils.get_column_letter(idx)
+      c_d = ws.cell(
+          row=fila,
+          column=idx,
+          value=f"=SUM({col_let}{inicio_datos}:{col_let}{fin_datos})",
+      )
+      c_d.fill, c_d.font, c_d.border = total_fill, total_font, thin_border
+      c_d.alignment, c_d.number_format = Alignment(horizontal="center"), "0.0"
 
-    fila += 1
-  fin_g1 = fila - 1
+    col_tv_let = openpyxl.utils.get_column_letter(col_total_viajes)
+    c_tv = ws.cell(
+        row=fila,
+        column=col_total_viajes,
+        value=f"=SUM({col_tv_let}{inicio_datos}:{col_tv_let}{fin_datos})",
+    )
+    c_tv.fill, c_tv.font, c_tv.border = total_fill, total_font, thin_border
+    c_tv.alignment, c_tv.number_format = Alignment(horizontal="center"), "0.0"
 
-  ws.cell(row=fila, column=2, value="TOTAL GRUPO 1:").font = total_font
-  ws.cell(row=fila, column=2).fill = total_fill
-  ws.cell(row=fila, column=2).border = thin_border
+    col_tp_let = openpyxl.utils.get_column_letter(col_total_pesos)
+    c_tp = ws.cell(
+        row=fila,
+        column=col_total_pesos,
+        value=f"=SUM({col_tp_let}{inicio_datos}:{col_tp_let}{fin_datos})",
+    )
+    c_tp.fill, c_tp.font, c_tp.border = total_fill, total_font, thin_border
+    c_tp.alignment, c_tp.number_format = Alignment(horizontal="right"), '"$"#,##0'
 
-  for idx, f in enumerate(fechas_g1, start=3):
-    col_letra = openpyxl.utils.get_column_letter(idx)
-    c_tot = ws.cell(row=fila, column=idx, value=f"=SUM({col_letra}{inicio_g1}:{col_letra}{fin_g1})")
-    c_tot.fill = total_fill
-    c_tot.font = total_font
-    c_tot.alignment = Alignment(horizontal="center")
-    c_tot.border = thin_border
-    c_tot.number_format = '0.0'
+    return fila, f"{col_tp_let}{fila}"
 
-  col_tv_letra_g1 = openpyxl.utils.get_column_letter(col_total_viajes_g1)
-  c_tot_tv = ws.cell(row=fila, column=col_total_viajes_g1, value=f"=SUM({col_tv_letra_g1}{inicio_g1}:{col_tv_letra_g1}{fin_g1})")
-  c_tot_tv.fill = total_fill
-  c_tot_tv.font = total_font
-  c_tot_tv.alignment = Alignment(horizontal="center")
-  c_tot_tv.border = thin_border
-  c_tot_tv.number_format = '0.0'
-
-  col_tp_letra_g1 = openpyxl.utils.get_column_letter(col_total_pesos_g1)
-  c_tot_tp_g1 = ws.cell(row=fila, column=col_total_pesos_g1, value=f"=SUM({col_tp_letra_g1}{inicio_g1}:{col_tp_letra_g1}{fin_g1})")
-  c_tot_tp_g1.fill = total_fill
-  c_tot_tp_g1.font = total_font
-  c_tot_tp_g1.alignment = Alignment(horizontal="right")
-  c_tot_tp_g1.border = thin_border
-  c_tot_tp_g1.number_format = '"$"#,##0'
-  coord_tp_g1 = f"{col_tp_letra_g1}{fila}"
-
-  fila += 3
-
-  # --- TABLA 2: GRUPO 2 ---
-  col_total_viajes_g2 = len(fechas_g2) + 3
-  col_total_pesos_g2 = len(fechas_g2) + 4
-
-  ws.cell(row=fila, column=1, value=titulo_tabla_1).font = Font(bold=True)
-  fila_c1 = fila
-  fila_c2 = fila + 1
-
-  ws.cell(row=fila_c1, column=2, value="Fecha").fill = header_fill
-  for idx, d in enumerate(dias_g2, start=3):
-    cell = ws.cell(row=fila_c1, column=idx, value=d)
-    cell.fill = header_fill
-    cell.font = header_font
-    cell.alignment = Alignment(horizontal="center")
-    cell.border = thin_border
-
-  ws.cell(row=fila_c2, column=2, value="Nombres").fill = header_fill
-  for idx, f in enumerate(fechas_g2, start=3):
-    cell = ws.cell(row=fila_c2, column=idx, value=f)
-    cell.fill = header_fill
-    cell.font = header_font
-    cell.alignment = Alignment(horizontal="center")
-    cell.border = thin_border
-
-  c_tv2 = ws.cell(row=fila_c1, column=col_total_viajes_g2, value="Total Viajes")
-  c_tv2.fill = header_fill
-  c_tv2.font = header_font
-  c_tv2.alignment = Alignment(horizontal="center")
-  c_tv2.border = thin_border
-
-  ws.cell(row=fila_c2, column=col_total_viajes_g2, value="Viajes").fill = header_fill
-  ws.cell(row=fila_c2, column=col_total_viajes_g2).font = header_font
-  ws.cell(row=fila_c2, column=col_total_viajes_g2).alignment = Alignment(horizontal="center")
-  ws.cell(row=fila_c2, column=col_total_viajes_g2).border = thin_border
-
-  c_tp2 = ws.cell(row=fila_c1, column=col_total_pesos_g2, value="Total en Pesos")
-  c_tp2.fill = header_fill
-  c_tp2.font = header_font
-  c_tp2.alignment = Alignment(horizontal="center")
-  c_tp2.border = thin_border
-
-  ws.cell(row=fila_c2, column=col_total_pesos_g2, value="Pesos ($)").fill = header_fill
-  ws.cell(row=fila_c2, column=col_total_pesos_g2).font = header_font
-  ws.cell(row=fila_c2, column=col_total_pesos_g2).alignment = Alignment(horizontal="center")
-  ws.cell(row=fila_c2, column=col_total_pesos_g2).border = thin_border
-
-  fila_datos = fila_c2 + 1
-  inicio_g2 = fila_datos
-  for nombre in tts_nombres:
-    ws.cell(row=fila_datos, column=2, value=nombre).border = thin_border
-
-    for idx, f in enumerate(fechas_g2, start=3):
-      f_str = f"{f:02d}/{mes_sel:02d}/{anio_sel}"
-      val_num = None
-
-      if f_str in datos_registros and nombre in datos_registros[f_str]:
-        info_reg = datos_registros[f_str][nombre]
-        reg_ida = info_reg.get("ida", False)
-        reg_vuelta = info_reg.get("vuelta", False)
-
-        if reg_ida and reg_vuelta:
-          val_num = 1
-        elif reg_ida or reg_vuelta:
-          val_num = 0.5
-
-      c = ws.cell(row=fila_datos, column=idx, value=val_num)
-      c.border = thin_border
-      c.alignment = Alignment(horizontal="center")
-      if val_num is not None:
-        c.number_format = '0.0'
-
-    col_letra_inicio_g2 = openpyxl.utils.get_column_letter(3)
-    col_letra_fin_g2 = openpyxl.utils.get_column_letter(len(fechas_g2) + 2)
-    col_letra_tv_g2 = openpyxl.utils.get_column_letter(col_total_viajes_g2)
-
-    celda_tv = ws.cell(row=fila_datos, column=col_total_viajes_g2, value=f"=SUM({col_letra_inicio_g2}{fila_datos}:{col_letra_fin_g2}{fila_datos})")
-    celda_tv.border = thin_border
-    celda_tv.alignment = Alignment(horizontal="center")
-    celda_tv.font = Font(bold=True)
-    celda_tv.number_format = '0.0'
-
-    celda_tp = ws.cell(row=fila_datos, column=col_total_pesos_g2, value=f"={col_letra_tv_g2}{fila_datos}*5000")
-    celda_tp.border = thin_border
-    celda_tp.alignment = Alignment(horizontal="right")
-    celda_tp.font = Font(bold=True)
-    celda_tp.number_format = '"$"#,##0'
-
-    fila_datos += 1
-  fin_g2 = fila_datos - 1
-
-  ws.cell(row=fila_datos, column=2, value="TOTAL GRUPO 2:").font = total_font
-  ws.cell(row=fila_datos, column=2).fill = total_fill
-  ws.cell(row=fila_datos, column=2).border = thin_border
-
-  for idx, f in enumerate(fechas_g2, start=3):
-    col_letra = openpyxl.utils.get_column_letter(idx)
-    c_tot = ws.cell(row=fila_datos, column=idx, value=f"=SUM({col_letra}{inicio_g2}:{col_letra}{fin_g2})")
-    c_tot.fill = total_fill
-    c_tot.font = total_font
-    c_tot.alignment = Alignment(horizontal="center")
-    c_tot.border = thin_border
-    c_tot.number_format = '0.0'
-
-  col_tv_letra_g2 = openpyxl.utils.get_column_letter(col_total_viajes_g2)
-  c_tot_tv = ws.cell(row=fila_datos, column=col_total_viajes_g2, value=f"=SUM({col_tv_letra_g2}{inicio_g2}:{col_tv_letra_g2}{fin_g2})")
-  c_tot_tv.fill = total_fill
-  c_tot_tv.font = total_font
-  c_tot_tv.alignment = Alignment(horizontal="center")
-  c_tot_tv.border = thin_border
-  c_tot_tv.number_format = '0.0'
-
-  col_tp_letra_g2 = openpyxl.utils.get_column_letter(col_total_pesos_g2)
-  c_tot_tp_g2 = ws.cell(row=fila_datos, column=col_total_pesos_g2, value=f"=SUM({col_tp_letra_g2}{inicio_g2}:{col_tp_letra_g2}{fin_g2})")
-  c_tot_tp_g2.fill = total_fill
-  c_tot_tp_g2.font = total_font
-  c_tot_tp_g2.alignment = Alignment(horizontal="right")
-  c_tot_tp_g2.border = thin_border
-  c_tot_tp_g2.number_format = '"$"#,##0'
-  coord_tp_g2 = f"{col_tp_letra_g2}{fila_datos}"
-
-  # --- CELDA DE TOTAL COMBINADO EN EL MEDIO-INFERIOR ---
-  fila_gran_total = fila_datos + 3
-  ws.cell(row=fila_gran_total, column=2, value="TOTAL RECAUDACIÓN GENERAL (GRUPOS 1 Y 2):").font = Font(bold=True, size=11, color="1F4E78")
-  ws.cell(row=fila_gran_total, column=2).alignment = Alignment(horizontal="right")
-  
-  celda_gran_total = ws.cell(row=fila_gran_total, column=col_total_pesos_g2, value=f"={coord_tp_g1}+{coord_tp_g2}")
-  celda_gran_total.font = Font(bold=True, size=13, color="1F4E78")
-  celda_gran_total.fill = PatternFill(start_color="BDD7EE", end_color="BDD7EE", fill_type="solid")
-  celda_gran_total.alignment = Alignment(horizontal="right", vertical="center")
-  celda_gran_total.border = Border(
-      left=Side(style="medium", color="1F4E78"),
-      right=Side(style="medium", color="1F4E78"),
-      top=Side(style="medium", color="1F4E78"),
-      bottom=Side(style="medium", color="1F4E78")
+  fila_tot_g1, coord_g1 = construir_bloque(
+      1, "Grupo 1 (L-M-V)", mwf_nombres, "TOTAL GRUPO 1"
   )
-  celda_gran_total.number_format = '"$"#,##0'
+  fila_tot_g2, coord_g2 = construir_bloque(
+      fila_tot_g1 + 3, "Grupo 2 (M-J-S)", tts_nombres, "TOTAL GRUPO 2"
+  )
 
-  # --- AJUSTE AUTOMÁTICO DE ANCHO DE COLUMNAS PARA IMPRESIÓN COMPACTA ---
+  # Total combinado centrado en el medio inferior
+  fila_gt = fila_tot_g2 + 2
+  col_mid_start = 3 + max(1, len(fechas_g) // 4)
+  col_mid_end = min(col_total_pesos, col_mid_start + 9)
+  ws.merge_cells(
+      start_row=fila_gt,
+      start_column=col_mid_start,
+      end_row=fila_gt,
+      end_column=col_mid_end,
+  )
+  celda_gt = ws.cell(
+      row=fila_gt,
+      column=col_mid_start,
+      value=f'="TOTAL GENERAL: "&TEXT({coord_g1}+{coord_g2},"$#,##0")',
+  )
+  celda_gt.font = Font(bold=True, size=14, color="1F4E78")
+  celda_gt.fill = PatternFill(
+      start_color="BDD7EE", end_color="BDD7EE", fill_type="solid"
+  )
+  celda_gt.alignment = Alignment(horizontal="center", vertical="center")
+  ws.row_dimensions[fila_gt].height = 28
+
   ws.column_dimensions["A"].width = 3
-  ws.column_dimensions["B"].width = 22
-  for col_idx in range(3, col_total_pesos_g2 + 1):
+  ws.column_dimensions["B"].width = 24
+  for col_idx in range(3, col_total_pesos + 1):
     col_letra = openpyxl.utils.get_column_letter(col_idx)
-    if col_idx in [col_total_viajes_g1, col_total_pesos_g1, col_total_viajes_g2, col_total_pesos_g2]:
-      ws.column_dimensions[col_letra].width = 15
+    if col_idx == col_total_viajes:
+      ws.column_dimensions[col_letra].width = 10
+    elif col_idx == col_total_pesos:
+      ws.column_dimensions[col_letra].width = 14
     else:
-      ws.column_dimensions[col_letra].width = 4.2  # Columnas de días optimizadas para impresión
+      ws.column_dimensions[col_letra].width = 3.8
 
   output = io.BytesIO()
   wb.save(output)
@@ -787,7 +705,6 @@ def generar_excel_planilla_matricial(datos_registros, todos_pacs, anio_sel, mes_
 # Título principal limpio
 st.title("Gestión de Traslados")
 
-# --- NAVEGACIÓN SUPERIOR REDUCIDA ---
 if "menu_actual" not in st.session_state:
   st.session_state["menu_actual"] = "Registrar / Actualizar Viajes"
 
@@ -851,13 +768,8 @@ if menu == "Registrar / Actualizar Viajes":
         if nuevo_tel.strip():
           lista_contactos.append({
               "numero": nuevo_tel.strip(),
-              "relacion": (
-                  nueva_rel_tel.strip()
-                  if nueva_rel_tel.strip()
-                  else "Paciente"
-              ),
+              "relacion": nueva_rel_tel.strip() or "Paciente",
           })
-
         nuevo_grupo_val = "MWF" if "Grupo 1" in nuevo_grupo else "TTS"
         ok, err = guardar_paciente_db(
             None,
@@ -881,570 +793,250 @@ if menu == "Registrar / Actualizar Viajes":
         "⚠️ Los registros de traslados comienzan a partir del 14 de octubre de"
         " 2026."
     )
+  elif fecha_seleccionada.weekday() == 6:
+    st.warning("⚠️ Los domingos no hay servicio programado.")
   else:
-    dia_semana = fecha_seleccionada.weekday()
+    if fecha_str not in datos:
+      datos[fecha_str] = {}
 
-    if dia_semana == 6:
-      st.warning("⚠️ Los domingos no hay servicio programado.")
+    with st.expander(
+        "⚙️ Seleccionar pacientes y turnos de hoy", expanded=False
+    ):
+      st.write("Marca únicamente los pacientes que viajan hoy y ajusta su turno:")
+      for p in todos_pacientes:
+        p_nombre = p["nombre"]
+        p_id = p.get("id", "temp_id")
+        ya_marcado_hoy = p_nombre in datos[fecha_str]
+
+        cols_sel = st.columns([3, 2])
+        seleccionado = cols_sel[0].checkbox(
+            f"{p_nombre} ({p.get('turno', '05:40')})",
+            value=ya_marcado_hoy,
+            key=f"chk_sel_{fecha_str}_{p_id}",
+        )
+        turno_actual_dia = (
+            datos[fecha_str][p_nombre].get("turno_dia", p.get("turno", "05:40"))
+            if ya_marcado_hoy
+            else p.get("turno", "05:40")
+        )
+        idx_turno = (
+            TURNOS_DISPONIBLES.index(turno_actual_dia)
+            if turno_actual_dia in TURNOS_DISPONIBLES
+            else 0
+        )
+        turno_dia = cols_sel[1].selectbox(
+            "Turno",
+            TURNOS_DISPONIBLES,
+            index=idx_turno,
+            key=f"sel_turno_{fecha_str}_{p_id}",
+            label_visibility="collapsed",
+        )
+
+        if seleccionado and not ya_marcado_hoy:
+          info_nuevo = {
+              "ida": False,
+              "vuelta": False,
+              "listo": False,
+              "estado": "Ausente (No viajó)",
+              "valor": 0,
+              "turno_dia": turno_dia,
+          }
+          datos[fecha_str][p_nombre] = info_nuevo
+          guardar_registro_db(fecha_str, p_nombre, info_nuevo)
+          st.rerun()
+        elif not seleccionado and ya_marcado_hoy:
+          del datos[fecha_str][p_nombre]
+          eliminar_registro_db(fecha_str, p_nombre)
+          st.rerun()
+        elif seleccionado and ya_marcado_hoy and turno_dia != turno_actual_dia:
+          datos[fecha_str][p_nombre]["turno_dia"] = turno_dia
+          guardar_registro_db(fecha_str, p_nombre, datos[fecha_str][p_nombre])
+          st.rerun()
+
+    pacientes_dia = datos[fecha_str]
+    if not pacientes_dia:
+      st.info("No hay pacientes asignados para esta fecha.")
     else:
-      if fecha_str not in datos:
-        datos[fecha_str] = {}
-
-      with st.expander(
-          "⚙️ Seleccionar pacientes y turnos de hoy", expanded=False
-      ):
-        st.write(
-            "Marca únicamente los pacientes que viajan hoy y ajusta su turno:"
-        )
-        for p in todos_pacientes:
-          p_nombre = p["nombre"]
-          p_id = p.get("id", "temp_id")
-
-          ya_marcado_hoy = p_nombre in datos[fecha_str]
-
-          cols_sel = st.columns([3, 2])
-          seleccionado = cols_sel[0].checkbox(
-              f"{p_nombre} ({p.get('turno','05:40')})",
-              value=ya_marcado_hoy,
-              key=f"chk_sel_{fecha_str}_{p_id}",
+      for turno in TURNOS_DISPONIBLES:
+        lista_turno = [
+            (nombre, info)
+            for nombre, info in pacientes_dia.items()
+            if info.get("turno_dia", "05:40") == turno
+        ]
+        if not lista_turno:
+          continue
+        st.subheader(f"🕒 Turno {turno}")
+        for nombre, info in lista_turno:
+          pac_meta = next(
+              (x for x in todos_pacientes if x["nombre"] == nombre), {}
           )
-
-          turno_actual_dia = (
-              datos[fecha_str][p_nombre].get(
-                  "turno_dia", p.get("turno", "05:40")
-              )
-              if ya_marcado_hoy
-              else p.get("turno", "05:40")
-          )
-          idx_turno = (
-              TURNOS_DISPONIBLES.index(turno_actual_dia)
-              if turno_actual_dia in TURNOS_DISPONIBLES
-              else 0
-          )
-
-          turno_elegido = cols_sel[1].selectbox(
-              "Turno hoy",
-              TURNOS_DISPONIBLES,
-              index=idx_turno,
-              key=f"sel_trn_{fecha_str}_{p_id}",
-              label_visibility="collapsed",
-          )
-
-          if seleccionado:
-            if p_nombre not in datos[fecha_str]:
-              datos[fecha_str][p_nombre] = {
-                  "ida": False,
-                  "vuelta": False,
-                  "listo": False,
-                  "estado": "Ausente (No viajó)",
-                  "valor": 0,
-                  "turno_dia": turno_elegido,
-              }
-            else:
-              datos[fecha_str][p_nombre]["turno_dia"] = turno_elegido
-            guardar_registro_db(fecha_str, p_nombre, datos[fecha_str][p_nombre])
-          else:
-            if p_nombre in datos[fecha_str]:
-              del datos[fecha_str][p_nombre]
-              eliminar_registro_db(fecha_str, p_nombre)
-
-      pacientes_hoy_dict = datos.get(fecha_str, {})
-
-      def esta_finalizado(p_nombre):
-        info = pacientes_hoy_dict.get(p_nombre, {})
-        return (info.get("ida", False) and info.get("vuelta", False)) or info.get(
-            "listo", False
-        )
-
-      pendientes_totales = sum(
-          1 for nom in pacientes_hoy_dict if not esta_finalizado(nom)
-      )
-      st.metric(label="👥 Pacientes Pendientes Hoy", value=pendientes_totales)
-
-      for turno_turno, titulo_turno in [
-          ("05:40", "⏰ Turno 05:40 AM"),
-          ("08:40", "⏰ Turno 08:40 AM"),
-      ]:
-        st.markdown(f"### {titulo_turno}")
-
-        pacientes_turno = []
-        for p in todos_pacientes:
-          nombre_p = p["nombre"]
-          if nombre_p in pacientes_hoy_dict:
-            if (
-                pacientes_hoy_dict[nombre_p].get("turno_dia", "05:40")
-                == turno_turno
-            ):
-              pacientes_turno.append(p)
-
-        if not pacientes_turno:
-          st.write("*(Sin pacientes programados en este turno)*")
-        else:
-          pacientes_turno.sort(
-              key=lambda p: (
-                  1
-                  if pacientes_hoy_dict[p["nombre"]].get("listo", False)
-                  else 0,
-                  p["nombre"],
-              )
-          )
-
-        for p in pacientes_turno:
-          nombre = p["nombre"]
-          p_id = p.get("id", "temp_id")
-          info_paciente = pacientes_hoy_dict[nombre]
-          reg_ida = info_paciente.get("ida", False)
-          reg_vuelta = info_paciente.get("vuelta", False)
-          is_listo = info_paciente.get("listo", False)
-
           with st.container(border=True):
-            estado_icono = (
-                "🟢"
-                if (reg_ida and reg_vuelta)
-                else ("🟡" if (reg_ida or reg_vuelta or is_listo) else "⚪")
+            c_nom, c_ida, c_vue = st.columns([3, 1.3, 1.3])
+            c_nom.markdown(f"**{nombre}**")
+            ida_val = c_ida.checkbox(
+                "Ida",
+                value=bool(info.get("ida", False)),
+                key=f"ida_{fecha_str}_{nombre}",
             )
-            finalizado_txt = " *[Finalizado]*" if is_listo else ""
+            vue_val = c_vue.checkbox(
+                "Vuelta",
+                value=bool(info.get("vuelta", False)),
+                key=f"vue_{fecha_str}_{nombre}",
+            )
 
-            with st.expander(
-                f"{estado_icono} {nombre}{finalizado_txt}", expanded=False
-            ):
-              st.markdown(f"**Editando datos de {nombre}:**")
-              edit_nombre = st.text_input(
-                  "Nombre y Apellido", value=p["nombre"], key=f"edit_nom_{p_id}"
-              )
-              edit_grupo = st.selectbox(
-                  "Grupo Asignado",
-                  [
-                      "Grupo 1 (Lunes, Miércoles, Viernes)",
-                      "Grupo 2 (Martes, Jueves, Sábados)",
-                  ],
-                  index=0 if p.get("grupo", "MWF") == "MWF" else 1,
-                  key=f"edit_grp_{p_id}",
-              )
-              edit_turno = st.selectbox(
-                  "Turno Habitual",
-                  TURNOS_DISPONIBLES,
-                  index=(
-                      TURNOS_DISPONIBLES.index(p["turno"])
-                      if p["turno"] in TURNOS_DISPONIBLES
-                      else 0
-                  ),
-                  key=f"edit_trn_{p_id}",
-              )
-              edit_maps = st.text_input(
-                  "Enlace de Google Maps",
-                  value=p.get("maps_link", ""),
-                  key=f"edit_map_{p_id}",
-              )
+            if ida_val != info.get("ida") or vue_val != info.get("vuelta"):
+              info["ida"] = ida_val
+              info["vuelta"] = vue_val
+              actualizar_valores_paciente(info)
+              guardar_registro_db(fecha_str, nombre, info)
+              st.rerun()
 
-              st.markdown("**📞 Teléfonos y Contactos:**")
-              contactos_actuales = p.get("contactos", [])
-              for idx_c, contacto in enumerate(contactos_actuales):
-                cols_c = st.columns([3, 3, 1])
-                cols_c[0].write(f"📞 {contacto['numero']}")
-                cols_c[1].write(f"({contacto['relacion']})")
-                if cols_c[2].button(
-                    "🗑️", key=f"del_c_{p_id}_{idx_c}", use_container_width=True
-                ):
-                  contactos_actuales.pop(idx_c)
-                  guardar_paciente_db(
-                      p_id,
-                      p.get("grupo", "MWF"),
-                      p["nombre"],
-                      p["turno"],
-                      p["maps_link"],
-                      contactos_actuales,
-                  )
-                  st.rerun()
+            st.caption(f"{info.get('estado', '')} — ${info.get('valor', 0):,}")
 
-              nuevo_num = st.text_input(
-                  "Nuevo número de teléfono", key=f"new_num_{p_id}"
+            links_html = ""
+            maps_link = pac_meta.get("maps_link", "")
+            if maps_link:
+              links_html += (
+                  f'<a class="chip-link" href="{maps_link}"'
+                  ' target="_blank">📍 Maps</a>'
               )
-              nueva_rel = st.text_input(
-                  "Relación (Ej: Paciente, Hijo/a)", key=f"new_rel_{p_id}"
-              )
-
-              if st.button(
-                  "➕ Añadir Contacto",
-                  key=f"add_btn_{p_id}",
-                  use_container_width=True,
-              ):
-                if nuevo_num.strip():
-                  contactos_actuales.append({
-                      "numero": nuevo_num.strip(),
-                      "relacion": (
-                          nueva_rel.strip()
-                          if nueva_rel.strip()
-                          else "Contacto"
-                      ),
-                  })
-                  guardar_paciente_db(
-                      p_id,
-                      p.get("grupo", "MWF"),
-                      p["nombre"],
-                      p["turno"],
-                      p["maps_link"],
-                      contactos_actuales,
-                  )
-                  st.success("¡Contacto añadido!")
-                  st.rerun()
-                else:
-                  st.error("Ingresa un número.")
-
-              col_save, col_del = st.columns([4, 1])
-              if col_save.button(
-                  "💾 Guardar Cambios",
-                  key=f"save_{p_id}",
-                  type="primary",
-                  use_container_width=True,
-              ):
-                nuevo_grupo_val = "MWF" if "Grupo 1" in edit_grupo else "TTS"
-                ok, err = guardar_paciente_db(
-                    p_id,
-                    nuevo_grupo_val,
-                    edit_nombre.strip(),
-                    edit_turno,
-                    edit_maps.strip(),
-                    contactos_actuales,
+            for c in normalizar_contactos(pac_meta.get("contactos", [])):
+              num = c.get("numero", "")
+              rel = c.get("relacion", "Tel")
+              if num:
+                links_html += (
+                    f'<a class="chip-link" href="tel:{num}">📞 {rel}:'
+                    f" {num}</a>"
                 )
-                if ok:
-                  st.success("¡Guardado!")
-                  st.rerun()
-                else:
-                  st.error(f"Error: {err}")
+            if links_html:
+              st.markdown(links_html, unsafe_allow_html=True)
 
-              if col_del.button(
-                  "🗑️",
-                  key=f"del_p_{p_id}",
-                  use_container_width=True,
-                  help="Eliminar paciente",
-              ):
-                ok, err = eliminar_paciente_db(p_id)
-                if ok:
-                  st.rerun()
-                else:
-                  st.error(f"Error: {err}")
-
-            maps_url = p.get("maps_link", "").strip()
-            contactos = [c for c in p.get("contactos", []) if c.get("numero")]
-
-            html_chips = "<div style='margin-bottom: 8px; margin-top: 4px;'>"
-            if maps_url:
-              html_chips += f"<a href='{maps_url}' target='_blank' class='chip-link'>📍 Ubicación</a>"
-            else:
-              html_chips += "<span style='font-size: 0.78rem; color: #8B949E; margin-right: 8px;'>📍 Sin ubicación</span>"
-
-            if contactos:
-              for c in contactos:
-                num_clean = c["numero"].replace(" ", "").replace("-", "")
-                html_chips += f"<a href='tel:{num_clean}' class='chip-link'>📞 {c['relacion']}</a>"
-            else:
-              html_chips += "<span style='font-size: 0.78rem; color: #8B949E;'>📞 Sin contacto</span>"
-
-            html_chips += "</div>"
-            st.markdown(html_chips, unsafe_allow_html=True)
-
-            col_b1, col_b2, col_b3 = st.columns([2.2, 2.2, 1.6])
-
-            label_ida = "✅ Ida" if reg_ida else "❌ Ida"
-            if col_b1.button(
-                label_ida,
-                key=f"t_{turno_turno}_i_{p_id}_{fecha_str}",
-                use_container_width=True,
-                disabled=is_listo,
-            ):
-              info_paciente["ida"] = not reg_ida
-              actualizar_valores_paciente(info_paciente)
-              guardar_registro_db(fecha_str, nombre, info_paciente)
-              st.rerun()
-
-            label_vuelta = "✅ Vuelta" if reg_vuelta else "❌ Vuelta"
-            if col_b2.button(
-                label_vuelta,
-                key=f"t_{turno_turno}_v_{p_id}_{fecha_str}",
-                use_container_width=True,
-                disabled=is_listo,
-            ):
-              info_paciente["vuelta"] = not reg_vuelta
-              actualizar_valores_paciente(info_paciente)
-              guardar_registro_db(fecha_str, nombre, info_paciente)
-              st.rerun()
-
-            if not is_listo:
-              if col_b3.button(
-                  "🏁 Fin",
-                  key=f"t_{turno_turno}_f_{p_id}_{fecha_str}",
-                  use_container_width=True,
-              ):
-                info_paciente["listo"] = True
-                guardar_registro_db(fecha_str, nombre, info_paciente)
-                st.rerun()
-            else:
-              if col_b3.button(
-                  "🔄 Abrir",
-                  key=f"t_{turno_turno}_r_{p_id}_{fecha_str}",
-                  use_container_width=True,
-              ):
-                info_paciente["listo"] = False
-                guardar_registro_db(fecha_str, nombre, info_paciente)
-                st.rerun()
-
-      if fecha_str in datos and datos[fecha_str]:
-        datos_del_dia = {fecha_str: datos[fecha_str]}
-        excel_bytes_dia = generar_excel_bytes(datos_del_dia, es_diario=True)
-        nombre_archivo_dia = (
-            f"resumen_{fecha_seleccionada.strftime('%d_%m_%Y')}.xlsx"
-        )
-        st.download_button(
-            label=f"📊 Descargar Resumen del Día ({fecha_str})",
-            data=excel_bytes_dia,
-            file_name=nombre_archivo_dia,
-            mime=(
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            ),
-            type="primary",
-            use_container_width=True,
-        )
+      # Excel diario
+      datos_dia_export = {fecha_str: pacientes_dia}
+      excel_diario = generar_excel_bytes(datos_dia_export, es_diario=True)
+      st.download_button(
+          "📥 Descargar Excel Diario",
+          data=excel_diario,
+          file_name=f"traslados_{fecha_str.replace('/', '-')}.xlsx",
+          mime=(
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ),
+          use_container_width=True,
+      )
 
 elif menu == "Resumen Mensual":
-  st.header("📊 Resumen por Meses y Ganancias")
-
-  meses_agrupados = {}
-  for f_str, reg in datos.items():
-    try:
-      f_obj = datetime.strptime(f_str, "%d/%m/%Y")
-      if f_obj.date() >= date(2026, 10, 14):
-        mes_key_orden = f_obj.strftime("%Y-%m")
-        nombres_meses = {
-            "01": "Enero", "02": "Febrero", "03": "Marzo", "04": "Abril",
-            "05": "Mayo", "06": "Junio", "07": "Julio", "08": "Agosto",
-            "09": "Septiembre", "10": "Octubre", "11": "Noviembre", "12": "Diciembre"
-        }
-        anio, mes_num = mes_key_orden.split("-")
-        nombre_mes_amigable = f"{nombres_meses[mes_num]} {anio}"
-
-        if mes_key_orden not in meses_agrupados:
-          meses_agrupados[mes_key_orden] = {
-              "nombre_amigable": nombre_mes_amigable,
-              "registros_dias": {}
-          }
-        meses_agrupados[mes_key_orden]["registros_dias"][f_str] = reg
-    except ValueError:
-      pass
-
-  if not meses_agrupados:
-    st.info(
-        "No hay registros de traslados (comenzando desde el 14/10/2026)."
-    )
-  else:
-    for mes_key in sorted(meses_agrupados.keys(), reverse=True):
-      info_mes = meses_agrupados[mes_key]
-      nombre_mes = info_mes["nombre_amigable"]
-      registros_dias = info_mes["registros_dias"]
-
-      total_mes = 0
-      for fecha, pacientes_dia in registros_dias.items():
-        for nombre, info in pacientes_dia.items():
-          total_mes += int(info.get("valor", 0) or 0)
-
-      with st.expander(f"📅 Mes: {nombre_mes} — Total: ${total_mes:,}", expanded=(mes_key == max(meses_agrupados.keys()))):
-        for fecha, pacientes_dia in sorted(
-            registros_dias.items(), key=lambda x: datetime.strptime(x[0], "%d/%m/%Y")
-        ):
-          st.markdown(f"**Día: {fecha}**")
-          total_dia = 0
-          for nombre, info in pacientes_dia.items():
-            val_v = int(info.get("valor", 0) or 0)
-            st.write(f"- {nombre}: {info.get('estado', '')} (${val_v:,})")
-            total_dia += val_v
-          st.markdown(f"_Subtotal día: ${total_dia:,}_")
-          st.markdown("---")
-
-        st.markdown(f"### 💰 Total acumulado de {nombre_mes}: ${total_mes:,}")
-
-        excel_bytes_mes = generar_excel_bytes(registros_dias, es_diario=False)
-        st.download_button(
-            label=f"📊 Descargar reporte de {nombre_mes} (.xlsx)",
-            data=excel_bytes_mes,
-            file_name=f"control_dialisis_{mes_key}.xlsx",
-            mime=(
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            ),
-            type="primary",
-            key=f"dl_mes_{mes_key}",
-            use_container_width=True,
-        )
-
-elif menu == "Historial de Pacientes":
-  st.header("📂 Historial Detallado de Pacientes")
-  st.write("Consulta los días específicos que viajó cada paciente, sus totales y exporta los informes.")
-
-  historial_detalle = []
-  resumen_pacientes = {}
-
-  for p in todos_pacientes:
-    nombre_p = p.get("nombre", "")
-    if nombre_p:
-      resumen_pacientes[nombre_p] = {
-          "completos": 0, "medios": 0, "ausencias": 0, "total_viajes": 0, "total_monto": 0
-      }
-
-  for fecha, pacientes_dia in sorted(
-      datos.items(), key=lambda x: datetime.strptime(x[0], "%d/%m/%Y")
-  ):
-    for nombre, info in pacientes_dia.items():
-      if nombre not in resumen_pacientes:
-        resumen_pacientes[nombre] = {
-            "completos": 0, "medios": 0, "ausencias": 0, "total_viajes": 0, "total_monto": 0
-        }
-      
-      estado = info.get("estado", "")
-      valor = int(info.get("valor", 0) or 0)
-
-      if "Completo" in estado:
-        resumen_pacientes[nombre]["completos"] += 1
-        resumen_pacientes[nombre]["total_viajes"] += 1
-      elif "Medio" in estado:
-        resumen_pacientes[nombre]["medios"] += 1
-        resumen_pacientes[nombre]["total_viajes"] += 1
-      else:
-        resumen_pacientes[nombre]["ausencias"] += 1
-
-      resumen_pacientes[nombre]["total_monto"] += valor
-
-      historial_detalle.append({
-          "nombre": nombre,
-          "fecha": fecha,
-          "estado": estado,
-          "valor": valor
-      })
-
-  modo_descarga = st.radio(
-      "Selecciona el alcance del reporte:",
-      ["Todos juntos", "Paciente individual"],
-      horizontal=True
+  st.subheader("📊 Resumen Mensual")
+  hoy = date.today()
+  col_m, col_a = st.columns(2)
+  mes_sel = col_m.selectbox(
+      "Mes",
+      list(range(1, 13)),
+      index=hoy.month - 1,
+      format_func=lambda m: calendar.month_name[m],
+  )
+  anio_sel = col_a.number_input(
+      "Año", min_value=2026, max_value=2035, value=max(2026, hoy.year), step=1
   )
 
-  paciente_seleccionado = None
-  if modo_descarga == "Paciente individual":
-    nombres_disponibles = sorted(list(resumen_pacientes.keys()))
-    if nombres_disponibles:
-      paciente_seleccionado = st.selectbox("Elige al paciente", nombres_disponibles)
-    else:
-      st.warning("No hay pacientes registrados.")
+  datos_mes = {}
+  total_mes = 0
+  for f_str, pacs in datos.items():
+    try:
+      dt_f = datetime.strptime(f_str, "%d/%m/%Y").date()
+      if dt_f.year == anio_sel and dt_f.month == mes_sel:
+        datos_mes[f_str] = pacs
+        for _, info in pacs.items():
+          total_mes += int(info.get("valor", 0) or 0)
+    except ValueError:
+      continue
 
-  st.markdown("---")
-
-  if modo_descarga == "Todos juntos":
-    for nombre, datos_p in sorted(resumen_pacientes.items()):
-      with st.container(border=True):
-        st.markdown(f"### 👤 {nombre}")
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("🟢 Completos", datos_p["completos"])
-        col2.metric("🟡 Medios", datos_p["medios"])
-        col3.metric("🚗 Total Viajes", datos_p["total_viajes"])
-        col4.metric("💰 Acumulado", f"${datos_p['total_monto']:,}")
-
-        viajes_paciente = [item for item in historial_detalle if item["nombre"] == nombre]
-        if viajes_paciente:
-          with st.expander(f"Ver días y fechas de {nombre} ({len(viajes_paciente)} registros)"):
-            for v in viajes_paciente:
-              st.write(f"• **{v['fecha']}** — {v['estado']} (*${v['valor']:,}*)")
-        else:
-          st.write("*(Sin registros de viajes)*")
-
-    excel_bytes = generar_excel_historial_detallado(historial_detalle)
-    pdf_bytes = generar_pdf_historial_detallado(historial_detalle, "Historial Detallado de Todos los Pacientes")
-
-    col_dl1, col_dl2 = st.columns(2)
-    with col_dl1:
-      st.download_button(
-          label="📊 Descargar Excel (Todos)",
-          data=excel_bytes,
-          file_name="historial_detallado_todos.xlsx",
-          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          type="primary",
-          use_container_width=True
-      )
-    with col_dl2:
-      st.download_button(
-          label="📄 Descargar PDF (Todos)",
-          data=pdf_bytes,
-          file_name="historial_detallado_todos.pdf",
-          mime="application/pdf",
-          type="primary",
-          use_container_width=True
-      )
-
+  st.metric("Recaudación del Mes", f"${total_mes:,}")
+  if datos_mes:
+    excel_mes = generar_excel_bytes(datos_mes, es_diario=False)
+    st.download_button(
+        "📥 Descargar Excel Mensual",
+        data=excel_mes,
+        file_name=f"resumen_{mes_sel:02d}_{anio_sel}.xlsx",
+        mime=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        use_container_width=True,
+    )
   else:
-    if paciente_seleccionado:
-      datos_p = resumen_pacientes[paciente_seleccionado]
-      with st.container(border=True):
-        st.markdown(f"### 👤 {paciente_seleccionado}")
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("🟢 Días Completos", datos_p["completos"])
-        col2.metric("🟡 Días Medios", datos_p["medios"])
-        col3.metric("🚗 Total Días Viajados", datos_p["total_viajes"])
-        col4.metric("💰 Total Acumulado", f"${datos_p['total_monto']:,}")
+    st.info("No hay registros para el mes seleccionado.")
 
-        st.markdown("#### 📅 Fechas y detalles de sus viajes:")
-        viajes_paciente = [item for item in historial_detalle if item["nombre"] == paciente_seleccionado]
-        if viajes_paciente:
-          for v in viajes_paciente:
-            st.write(f"• **{v['fecha']}** — {v['estado']} (*${v['valor']:,}*)")
-        else:
-          st.write("*(Sin registros de viajes)*")
+elif menu == "Historial de Pacientes":
+  st.subheader("📂 Historial de Pacientes")
+  nombres_pac = [p["nombre"] for p in todos_pacientes]
+  if not nombres_pac:
+    st.info("No hay pacientes cargados.")
+  else:
+    pac_sel = st.selectbox("Selecciona un paciente", nombres_pac)
+    detalle = []
+    for f_str, pacs in sorted(
+        datos.items(), key=lambda x: datetime.strptime(x[0], "%d/%m/%Y")
+    ):
+      if pac_sel in pacs:
+        info = pacs[pac_sel]
+        detalle.append({
+            "nombre": pac_sel,
+            "fecha": f_str,
+            "estado": info.get("estado", ""),
+            "valor": int(info.get("valor", 0) or 0),
+        })
 
-      detalle_individual = [item for item in historial_detalle if item["nombre"] == paciente_seleccionado]
-      excel_bytes = generar_excel_historial_detallado(detalle_individual)
-      pdf_bytes = generar_pdf_historial_detallado(detalle_individual, f"Historial Detallado del Paciente: {paciente_seleccionado}")
-
-      col_dl1, col_dl2 = st.columns(2)
-      with col_dl1:
-        st.download_button(
-            label=f"📊 Descargar Excel ({paciente_seleccionado})",
-            data=excel_bytes,
-            file_name=f"historial_{paciente_seleccionado.replace(' ', '_')}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            type="primary",
-            use_container_width=True
-        )
-      with col_dl2:
-        st.download_button(
-            label=f"📄 Descargar PDF ({paciente_seleccionado})",
-            data=pdf_bytes,
-            file_name=f"historial_{paciente_seleccionado.replace(' ', '_')}.pdf",
-            mime="application/pdf",
-            type="primary",
-            use_container_width=True
-        )
+    if detalle:
+      st.dataframe(detalle, use_container_width=True, hide_index=True)
+      c_ex, c_pd = st.columns(2)
+      c_ex.download_button(
+          "📥 Excel",
+          data=generar_excel_historial_detallado(detalle),
+          file_name=f"historial_{pac_sel.replace(' ', '_')}.xlsx",
+          mime=(
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ),
+          use_container_width=True,
+      )
+      c_pd.download_button(
+          "📄 PDF",
+          data=generar_pdf_historial_detallado(
+              detalle, f"Historial de {pac_sel}"
+          ),
+          file_name=f"historial_{pac_sel.replace(' ', '_')}.pdf",
+          mime="application/pdf",
+          use_container_width=True,
+      )
+    else:
+      st.info("Este paciente no tiene viajes registrados aún.")
 
 elif menu == "Planilla Matricial":
-  st.header("📅 Planilla de Control Estilo Matriz")
-  st.write("Selecciona el mes y año para generar y descargar la planilla en formato de cuadrícula.")
+  st.subheader("📅 Planilla Matricial Mensual")
+  hoy = date.today()
+  col_m, col_a = st.columns(2)
+  mes_sel = col_m.selectbox(
+      "Mes",
+      list(range(1, 13)),
+      index=hoy.month - 1,
+      format_func=lambda m: calendar.month_name[m],
+      key="mat_mes",
+  )
+  anio_sel = col_a.number_input(
+      "Año",
+      min_value=2026,
+      max_value=2035,
+      value=max(2026, hoy.year),
+      step=1,
+      key="mat_anio",
+  )
 
-  col_m1, col_m2 = st.columns(2)
-  
-  meses_opciones = {
-      "Enero": 1, "Febrero": 2, "Marzo": 3, "Abril": 4,
-      "Mayo": 5, "Junio": 6, "Julio": 7, "Agosto": 8,
-      "Septiembre": 9, "Octubre": 10, "Noviembre": 11, "Diciembre": 12
-  }
-  
-  with col_m1:
-    mes_nombre_elegido = st.selectbox("Mes", list(meses_opciones.keys()), index=9)
-  with col_m2:
-    anio_elegido = st.selectbox("Año", [2026, 2027, 2028], index=0)
-
-  mes_num_elegido = meses_opciones[mes_nombre_elegido]
-
-  excel_planilla = generar_excel_planilla_matricial(datos, todos_pacientes, anio_elegido, mes_num_elegido)
-  
+  excel_mat = generar_excel_planilla_matricial(
+      datos, todos_pacientes, int(anio_sel), int(mes_sel)
+  )
   st.download_button(
-      label=f"📥 Descargar Planilla Matricial ({mes_nombre_elegido} {anio_elegido}) en Excel (.xlsx)",
-      data=excel_planilla,
-      file_name=f"planilla_asistencia_{mes_nombre_elegido.lower()}_{anio_elegido}.xlsx",
+      "📥 Descargar Planilla Matricial (.xlsx)",
+      data=excel_mat,
+      file_name=f"planilla_matricial_{mes_sel:02d}_{anio_sel}.xlsx",
       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       type="primary",
-      use_container_width=True
+      use_container_width=True,
   )
