@@ -112,8 +112,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-TARIFA_COMPLETO = 5000
-TARIFA_MEDIO = 2500
+TARIFA_COMPLETO_DEFAULT = 5000
+TARIFA_MEDIO_DEFAULT = 2500
 TURNOS_DISPONIBLES = ["05:40", "08:40"]
 
 NOMBRES_MESES = {
@@ -154,6 +154,54 @@ def safe_key_part(raw_val, fallback="item"):
   if not val:
     val = fallback
   return "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in val)
+
+
+@st.cache_data(ttl=600)
+def cargar_tarifas_db():
+  completo, medio = TARIFA_COMPLETO_DEFAULT, TARIFA_MEDIO_DEFAULT
+  try:
+    res = (
+        supabase.table("configuracion")
+        .select("clave,valor")
+        .in_("clave", ["tarifa_completo", "tarifa_medio"])
+        .execute()
+    )
+    for row in res.data or []:
+      clave = row.get("clave")
+      try:
+        val = int(float(row.get("valor", 0)))
+      except (TypeError, ValueError):
+        continue
+      if clave == "tarifa_completo" and val >= 0:
+        completo = val
+      elif clave == "tarifa_medio" and val >= 0:
+        medio = val
+    if not res.data:
+      try:
+        supabase.table("configuracion").upsert([
+            {"clave": "tarifa_completo", "valor": str(completo)},
+            {"clave": "tarifa_medio", "valor": str(medio)},
+        ]).execute()
+      except Exception:
+        pass
+  except Exception:
+    pass
+  return completo, medio
+
+
+def guardar_tarifas_db(tarifa_completo, tarifa_medio):
+  try:
+    supabase.table("configuracion").upsert(
+        [
+            {"clave": "tarifa_completo", "valor": str(int(tarifa_completo))},
+            {"clave": "tarifa_medio", "valor": str(int(tarifa_medio))},
+        ],
+        on_conflict="clave",
+    ).execute()
+    st.cache_data.clear()
+    return True, None
+  except Exception as e:
+    return False, str(e)
 
 
 @st.cache_data(ttl=600)
@@ -290,16 +338,51 @@ def eliminar_registro_db(fecha_str, nombre):
     st.error(f"Error al eliminar registro: {e}")
 
 
-def actualizar_valores_paciente(info):
+def recalcular_registros_desde_fecha(
+    fecha_desde, tarifa_completo, tarifa_medio
+):
+  actualizados = 0
+  try:
+    res = supabase.table("registros").select("*").execute()
+    for row in res.data or []:
+      f_str = row.get("fecha")
+      if not f_str:
+        continue
+      try:
+        dt_f = datetime.strptime(f_str, "%d/%m/%Y").date()
+      except ValueError:
+        continue
+      if dt_f < fecha_desde:
+        continue
+      ida = bool(row.get("ida", False))
+      vuelta = bool(row.get("vuelta", False))
+      if ida and vuelta:
+        estado, valor = "Completo (Ida y Vuelta)", int(tarifa_completo)
+      elif ida or vuelta:
+        estado, valor = "Medio (Un solo tramo)", int(tarifa_medio)
+      else:
+        estado, valor = "Ausente (No viajó)", 0
+      if int(row.get("valor") or 0) != valor or row.get("estado") != estado:
+        supabase.table("registros").update(
+            {"estado": estado, "valor": valor}
+        ).eq("id", row["id"]).execute()
+        actualizados += 1
+    st.cache_data.clear()
+    return True, actualizados, None
+  except Exception as e:
+    return False, actualizados, str(e)
+
+
+def actualizar_valores_paciente(info, tarifa_completo, tarifa_medio):
   reg_ida = info.get("ida", False)
   reg_vuelta = info.get("vuelta", False)
   if reg_ida and reg_vuelta:
     info["estado"] = "Completo (Ida y Vuelta)"
-    info["valor"] = TARIFA_COMPLETO
+    info["valor"] = int(tarifa_completo)
     info["listo"] = True
   elif reg_ida or reg_vuelta:
     info["estado"] = "Medio (Un solo tramo)"
-    info["valor"] = TARIFA_MEDIO
+    info["valor"] = int(tarifa_medio)
     info["listo"] = False
   else:
     info["estado"] = "Ausente (No viajó)"
@@ -512,7 +595,7 @@ def generar_pdf_historial_detallado(historial_detalle, titulo_reporte):
 
 
 def generar_excel_planilla_matricial(
-    datos_registros, todos_pacs, anio_sel, mes_sel
+    datos_registros, todos_pacs, anio_sel, mes_sel, tarifa_completo
 ):
   wb = openpyxl.Workbook()
   ws = wb.active
@@ -639,7 +722,7 @@ def generar_excel_planilla_matricial(
       c_p = ws.cell(
           row=fila,
           column=col_total_pesos,
-          value=f"={col_tv_let}{fila}*{TARIFA_COMPLETO}",
+          value=f"={col_tv_let}{fila}*{int(tarifa_completo)}",
       )
       c_p.border, c_p.font = thin_border, Font(bold=True, size=9)
       c_p.alignment, c_p.number_format = Alignment(horizontal="right"), '"$"#,##0'
@@ -746,10 +829,65 @@ with col_nav4:
 
 menu = st.session_state["menu_actual"]
 
+tarifa_completo, tarifa_medio = cargar_tarifas_db()
 datos = cargar_registros_db()
 todos_pacientes = cargar_pacientes_db()
 
 if menu == "Registrar / Actualizar Viajes":
+  with st.expander("💰 Editor de Tarifa", expanded=False):
+    st.caption(
+        f"Tarifa vigente: Completo ${tarifa_completo:,} · Medio"
+        f" ${tarifa_medio:,}"
+    )
+    c_tc, c_tm = st.columns(2)
+    nuevo_completo = c_tc.number_input(
+        "Ida y vuelta ($)",
+        min_value=0,
+        step=500,
+        value=int(tarifa_completo),
+        key="input_tarifa_completo",
+    )
+    nuevo_medio = c_tm.number_input(
+        "Un solo tramo ($)",
+        min_value=0,
+        step=500,
+        value=int(tarifa_medio),
+        key="input_tarifa_medio",
+    )
+    recalcular_desde = st.date_input(
+        "Recalcular registros existentes desde",
+        value=date.today(),
+        key="fecha_recalcular_tarifa",
+    )
+    recalcular_check = st.checkbox(
+        "Aplicar nuevas tarifas a registros guardados desde esa fecha",
+        value=False,
+        key="chk_recalcular_tarifa",
+    )
+    if st.button(
+        "💾 Guardar Tarifa",
+        type="primary",
+        use_container_width=True,
+        key="btn_guardar_tarifa",
+    ):
+      ok, err = guardar_tarifas_db(nuevo_completo, nuevo_medio)
+      if not ok:
+        st.error(
+            f"No se pudo guardar en Supabase (revisá tabla `configuracion`): {err}"
+        )
+      else:
+        msg = "Tarifa actualizada."
+        if recalcular_check:
+          ok_r, cant_r, err_r = recalcular_registros_desde_fecha(
+              recalcular_desde, nuevo_completo, nuevo_medio
+          )
+          if ok_r:
+            msg += f" Se recalcularon {cant_r} registro(s)."
+          else:
+            st.warning(f"Tarifa guardada, pero falló el recálculo: {err_r}")
+        st.success(msg)
+        st.rerun()
+
   with st.expander("➕ Agregar Nuevo Paciente al Sistema"):
     nuevo_nombre = st.text_input(
         "Nombre y Apellido del Paciente", key="nuevo_nombre_paciente"
@@ -911,9 +1049,7 @@ if menu == "Registrar / Actualizar Viajes":
           pac_meta = next(
               (x for x in todos_pacientes if x["nombre"] == nombre), {}
           )
-          p_key = safe_key_part(
-              pac_meta.get("id") or nombre, f"item_{idx_t}"
-          )
+          p_key = safe_key_part(pac_meta.get("id") or nombre, f"item_{idx_t}")
           reg_ida = bool(info.get("ida", False))
           reg_vuelta = bool(info.get("vuelta", False))
           is_listo = bool(info.get("listo", False))
@@ -955,7 +1091,7 @@ if menu == "Registrar / Actualizar Viajes":
                 disabled=is_listo,
             ):
               info["ida"] = not reg_ida
-              actualizar_valores_paciente(info)
+              actualizar_valores_paciente(info, tarifa_completo, tarifa_medio)
               guardar_registro_db(fecha_str, nombre, info)
               st.rerun()
 
@@ -967,7 +1103,7 @@ if menu == "Registrar / Actualizar Viajes":
                 disabled=is_listo,
             ):
               info["vuelta"] = not reg_vuelta
-              actualizar_valores_paciente(info)
+              actualizar_valores_paciente(info, tarifa_completo, tarifa_medio)
               guardar_registro_db(fecha_str, nombre, info)
               st.rerun()
 
@@ -1169,7 +1305,7 @@ elif menu == "Planilla Matricial":
   )
 
   excel_mat = generar_excel_planilla_matricial(
-      datos, todos_pacientes, int(anio_sel), int(mes_sel)
+      datos, todos_pacientes, int(anio_sel), int(mes_sel), tarifa_completo
   )
   st.download_button(
       "📥 Descargar Planilla Matricial (.xlsx)",
