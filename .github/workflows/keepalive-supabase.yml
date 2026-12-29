@@ -1,0 +1,64 @@
+name: Keepalive Supabase
+
+on:
+  schedule:
+    # Cada 6 horas (00:00, 06:00, 12:00 y 18:00 UTC)
+    - cron: "0 */6 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping REST API de Supabase con reintentos
+        id: ping_supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          BASE_URL="${SUPABASE_URL%/}"
+          URL="${BASE_URL}/rest/v1/configuracion?select=clave&limit=1"
+          BODY_FILE="$(mktemp)"
+          STATUS_CODE="000"
+          MAX_INTENTOS=4
+          ESPERA_SEG=20
+
+          for intento in $(seq 1 "${MAX_INTENTOS}"); do
+            echo "Intento ${intento}/${MAX_INTENTOS}..."
+            STATUS_CODE=$(curl -sS -m 25 \
+              -o "${BODY_FILE}" \
+              -w "%{http_code}" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              "${URL}" || echo "000")
+
+            if [ "${STATUS_CODE}" -ge 200 ] && [ "${STATUS_CODE}" -lt 300 ]; then
+              echo "Ping OK (HTTP ${STATUS_CODE})"
+              echo "status_code=${STATUS_CODE}" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+
+            echo "Respuesta HTTP ${STATUS_CODE}"
+            if [ "${intento}" -lt "${MAX_INTENTOS}" ]; then
+              echo "Esperando ${ESPERA_SEG}s por si el proyecto estaba pausado..."
+              sleep "${ESPERA_SEG}"
+            fi
+          done
+
+          echo "status_code=${STATUS_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "Fallo definitivo tras ${MAX_INTENTOS} intentos (último HTTP: ${STATUS_CODE})."
+          cat "${BODY_FILE}" || true
+          exit 1
+
+      - name: Resumen de falla
+        if: failure()
+        run: |
+          echo "::error title=Keepalive Supabase falló::No se pudo responder tras reintentos (HTTP ${{ steps.ping_supabase.outputs.status_code }}). Revisá si el proyecto está pausado o si cambió la API key."
+          {
+            echo "### ⚠️ Alerta Keepalive Supabase"
+            echo "- **Repo:** \`${{ github.repository }}\`"
+            echo "- **Run:** #${{ github.run_number }}"
+            echo "- **Último HTTP:** \`${{ steps.ping_supabase.outputs.status_code }}\`"
+            echo "- **Acción:** Entrá a Supabase y revisá el estado del proyecto o los secrets en GitHub."
+          } >> "${GITHUB_STEP_SUMMARY}"
