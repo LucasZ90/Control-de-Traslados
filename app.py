@@ -149,6 +149,13 @@ DEFAULT_TTS = [
 ]
 
 
+def safe_key_part(raw_val, fallback="item"):
+  val = str(raw_val or "").strip()
+  if not val:
+    val = fallback
+  return "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in val)
+
+
 @st.cache_data(ttl=600)
 def cargar_pacientes_db():
   try:
@@ -513,11 +520,18 @@ def generar_excel_planilla_matricial(
   nombre_mes_str = NOMBRES_MESES.get(mes_sel, "Mes")
   ws.title = f"Planilla {nombre_mes_str}"
 
+  # Impresión horizontal en una sola hoja de ancho con márgenes estrechos
   ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
   ws.page_setup.paperSize = ws.PAPERSIZE_A4
   ws.sheet_properties.pageSetUpPr.fitToPage = True
   ws.page_setup.fitToWidth = 1
   ws.page_setup.fitToHeight = 0
+  ws.page_margins.left = 0.25
+  ws.page_margins.right = 0.25
+  ws.page_margins.top = 0.35
+  ws.page_margins.bottom = 0.35
+  ws.page_margins.header = 0.15
+  ws.page_margins.footer = 0.15
 
   header_fill = PatternFill(
       start_color="1F4E78", end_color="1F4E78", fill_type="solid"
@@ -623,7 +637,9 @@ def generar_excel_planilla_matricial(
       c_v.alignment, c_v.number_format = Alignment(horizontal="center"), "0.0"
 
       c_p = ws.cell(
-          row=fila, column=col_total_pesos, value=f"={col_tv_let}{fila}*5000"
+          row=fila,
+          column=col_total_pesos,
+          value=f"={col_tv_let}{fila}*{TARIFA_COMPLETO}",
       )
       c_p.border, c_p.font = thin_border, Font(bold=True, size=9)
       c_p.alignment, c_p.number_format = Alignment(horizontal="right"), '"$"#,##0'
@@ -716,16 +732,16 @@ if "menu_actual" not in st.session_state:
 
 col_nav1, col_nav2, col_nav3, col_nav4 = st.columns(4)
 with col_nav1:
-  if st.button("📋 Registrar", use_container_width=True):
+  if st.button("📋 Registrar", use_container_width=True, key="nav_registrar"):
     st.session_state["menu_actual"] = "Registrar / Actualizar Viajes"
 with col_nav2:
-  if st.button("📊 Resumen", use_container_width=True):
+  if st.button("📊 Resumen", use_container_width=True, key="nav_resumen"):
     st.session_state["menu_actual"] = "Resumen Mensual"
 with col_nav3:
-  if st.button("📂 Historial", use_container_width=True):
+  if st.button("📂 Historial", use_container_width=True, key="nav_historial"):
     st.session_state["menu_actual"] = "Historial de Pacientes"
 with col_nav4:
-  if st.button("📅 Planilla", use_container_width=True):
+  if st.button("📅 Planilla", use_container_width=True, key="nav_planilla"):
     st.session_state["menu_actual"] = "Planilla Matricial"
 
 menu = st.session_state["menu_actual"]
@@ -791,8 +807,11 @@ if menu == "Registrar / Actualizar Viajes":
         else:
           st.error(f"Error al guardar nuevo paciente: {err}")
 
-  fecha_seleccionada = st.date_input("Selecciona la fecha", datetime.now())
+  fecha_seleccionada = st.date_input(
+      "Selecciona la fecha", datetime.now(), key="fecha_registro_dia"
+  )
   fecha_str = fecha_seleccionada.strftime("%d/%m/%Y")
+  fecha_key = safe_key_part(fecha_str, "fecha")
 
   if fecha_seleccionada < date(2026, 10, 14):
     st.error(
@@ -809,16 +828,16 @@ if menu == "Registrar / Actualizar Viajes":
         "⚙️ Seleccionar pacientes y turnos de hoy", expanded=False
     ):
       st.write("Marca únicamente los pacientes que viajan hoy y ajusta su turno:")
-      for p in todos_pacientes:
+      for idx_p, p in enumerate(todos_pacientes):
         p_nombre = p["nombre"]
-        p_id = p.get("id", "temp_id")
+        p_key = safe_key_part(p.get("id") or p_nombre, f"pac_{idx_p}")
         ya_marcado_hoy = p_nombre in datos[fecha_str]
 
         cols_sel = st.columns([3, 2])
         seleccionado = cols_sel[0].checkbox(
             f"{p_nombre} ({p.get('turno', '05:40')})",
             value=ya_marcado_hoy,
-            key=f"chk_sel_{fecha_str}_{p_id}",
+            key=f"chk_sel_{fecha_key}_{p_key}",
         )
         turno_actual_dia = (
             datos[fecha_str][p_nombre].get("turno_dia", p.get("turno", "05:40"))
@@ -834,7 +853,7 @@ if menu == "Registrar / Actualizar Viajes":
             "Turno",
             TURNOS_DISPONIBLES,
             index=idx_turno,
-            key=f"sel_turno_{fecha_str}_{p_id}",
+            key=f"sel_turno_{fecha_key}_{p_key}",
             label_visibility="collapsed",
         )
 
@@ -876,6 +895,7 @@ if menu == "Registrar / Actualizar Viajes":
       st.info("No hay pacientes asignados para esta fecha.")
     else:
       for turno in TURNOS_DISPONIBLES:
+        turno_key = safe_key_part(turno, "turno")
         lista_turno = [
             (nombre, info)
             for nombre, info in pacientes_dia.items()
@@ -887,11 +907,13 @@ if menu == "Registrar / Actualizar Viajes":
             key=lambda item: (1 if item[1].get("listo", False) else 0, item[0])
         )
         st.subheader(f"🕒 Turno {turno}")
-        for nombre, info in lista_turno:
+        for idx_t, (nombre, info) in enumerate(lista_turno):
           pac_meta = next(
               (x for x in todos_pacientes if x["nombre"] == nombre), {}
           )
-          p_id = pac_meta.get("id", nombre)
+          p_key = safe_key_part(
+              pac_meta.get("id") or nombre, f"item_{idx_t}"
+          )
           reg_ida = bool(info.get("ida", False))
           reg_vuelta = bool(info.get("vuelta", False))
           is_listo = bool(info.get("listo", False))
@@ -928,7 +950,7 @@ if menu == "Registrar / Actualizar Viajes":
             label_ida = "✅ Ida" if reg_ida else "❌ Ida"
             if col_b1.button(
                 label_ida,
-                key=f"t_{turno}_i_{p_id}_{fecha_str}",
+                key=f"t_{turno_key}_i_{p_key}_{fecha_key}",
                 use_container_width=True,
                 disabled=is_listo,
             ):
@@ -940,7 +962,7 @@ if menu == "Registrar / Actualizar Viajes":
             label_vuelta = "✅ Vuelta" if reg_vuelta else "❌ Vuelta"
             if col_b2.button(
                 label_vuelta,
-                key=f"t_{turno}_v_{p_id}_{fecha_str}",
+                key=f"t_{turno_key}_v_{p_key}_{fecha_key}",
                 use_container_width=True,
                 disabled=is_listo,
             ):
@@ -952,7 +974,7 @@ if menu == "Registrar / Actualizar Viajes":
             if not is_listo:
               if col_b3.button(
                   "🏁 Fin",
-                  key=f"t_{turno}_f_{p_id}_{fecha_str}",
+                  key=f"t_{turno_key}_f_{p_key}_{fecha_key}",
                   use_container_width=True,
               ):
                 info["listo"] = True
@@ -961,7 +983,7 @@ if menu == "Registrar / Actualizar Viajes":
             else:
               if col_b3.button(
                   "🔄 Abrir",
-                  key=f"t_{turno}_r_{p_id}_{fecha_str}",
+                  key=f"t_{turno_key}_r_{p_key}_{fecha_key}",
                   use_container_width=True,
               ):
                 info["listo"] = False
@@ -980,6 +1002,7 @@ if menu == "Registrar / Actualizar Viajes":
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           ),
           use_container_width=True,
+          key=f"dl_excel_diario_{fecha_key}",
       )
 
 elif menu == "Resumen Mensual":
@@ -991,9 +1014,15 @@ elif menu == "Resumen Mensual":
       list(range(1, 13)),
       index=hoy.month - 1,
       format_func=lambda m: NOMBRES_MESES[m],
+      key="res_mes",
   )
   anio_sel = col_a.number_input(
-      "Año", min_value=2026, max_value=2035, value=max(2026, hoy.year), step=1
+      "Año",
+      min_value=2026,
+      max_value=2035,
+      value=max(2026, hoy.year),
+      step=1,
+      key="res_anio",
   )
 
   datos_mes = {}
@@ -1019,6 +1048,7 @@ elif menu == "Resumen Mensual":
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         ),
         use_container_width=True,
+        key=f"dl_excel_mes_{mes_sel}_{anio_sel}",
     )
   else:
     st.info("No hay registros para el mes seleccionado.")
@@ -1029,7 +1059,6 @@ elif menu == "Historial de Pacientes":
   if not nombres_pac:
     st.info("No hay pacientes cargados.")
   else:
-    # Armar opciones de meses disponibles a partir de los registros cargados
     meses_disponibles = {}
     for f_str in datos.keys():
       try:
@@ -1040,13 +1069,18 @@ elif menu == "Historial de Pacientes":
         continue
 
     opciones_mes = ["Todos los meses"] + [
-        meses_disponibles[k] for k in sorted(meses_disponibles.keys(), reverse=True)
+        meses_disponibles[k]
+        for k in sorted(meses_disponibles.keys(), reverse=True)
     ]
     etiqueta_a_clave = {v: k for k, v in meses_disponibles.items()}
 
     col_p, col_m = st.columns([3, 2])
-    pac_sel = col_p.selectbox("Selecciona un paciente", nombres_pac)
-    mes_filtro_label = col_m.selectbox("Filtrar por mes", opciones_mes)
+    pac_sel = col_p.selectbox(
+        "Selecciona un paciente", nombres_pac, key="hist_pac_sel"
+    )
+    mes_filtro_label = col_m.selectbox(
+        "Filtrar por mes", opciones_mes, key="hist_mes_sel"
+    )
     clave_mes_sel = etiqueta_a_clave.get(mes_filtro_label)
 
     detalle = []
@@ -1082,6 +1116,8 @@ elif menu == "Historial de Pacientes":
       sufijo_mes = (
           f"_{clave_mes_sel}" if clave_mes_sel else "_todos_los_meses"
       )
+      pac_key = safe_key_part(pac_sel, "pac")
+      mes_key = safe_key_part(clave_mes_sel or "all", "all")
       titulo_pdf = (
           f"Historial de {pac_sel} ({mes_filtro_label})"
           if clave_mes_sel
@@ -1096,6 +1132,7 @@ elif menu == "Historial de Pacientes":
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           ),
           use_container_width=True,
+          key=f"dl_hist_excel_{pac_key}_{mes_key}",
       )
       c_pd.download_button(
           "📄 PDF",
@@ -1103,10 +1140,12 @@ elif menu == "Historial de Pacientes":
           file_name=f"historial_{pac_sel.replace(' ', '_')}{sufijo_mes}.pdf",
           mime="application/pdf",
           use_container_width=True,
+          key=f"dl_hist_pdf_{pac_key}_{mes_key}",
       )
     else:
       st.info(
-          f"No hay viajes registrados para {pac_sel} en {mes_filtro_label.lower()}."
+          f"No hay viajes registrados para {pac_sel} en"
+          f" {mes_filtro_label.lower()}."
       )
 
 elif menu == "Planilla Matricial":
@@ -1139,4 +1178,5 @@ elif menu == "Planilla Matricial":
       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       type="primary",
       use_container_width=True,
+      key=f"dl_mat_{int(mes_sel)}_{int(anio_sel)}",
   )
