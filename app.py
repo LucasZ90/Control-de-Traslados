@@ -116,6 +116,21 @@ TARIFA_COMPLETO = 5000
 TARIFA_MEDIO = 2500
 TURNOS_DISPONIBLES = ["05:40", "08:40"]
 
+NOMBRES_MESES = {
+    1: "Enero",
+    2: "Febrero",
+    3: "Marzo",
+    4: "Abril",
+    5: "Mayo",
+    6: "Junio",
+    7: "Julio",
+    8: "Agosto",
+    9: "Septiembre",
+    10: "Octubre",
+    11: "Noviembre",
+    12: "Diciembre",
+}
+
 DEFAULT_MWF = [
     {"nombre": "Duarte Catalina", "turno": "05:40", "maps_link": "", "contactos": []},
     {"nombre": "Ledesma Tatiana", "turno": "05:40", "maps_link": "", "contactos": []},
@@ -400,6 +415,15 @@ def generar_excel_historial_detallado(historial_detalle):
     celda_val.number_format = '"$"#,##0'
     fila_actual += 1
 
+  if historial_detalle:
+    ws.cell(row=fila_actual, column=3, value="TOTAL:").font = Font(bold=True)
+    celda_tot = ws.cell(
+        row=fila_actual, column=4, value=f"=SUM(D2:D{fila_actual-1})"
+    )
+    celda_tot.font = Font(bold=True, color="1F4E78")
+    celda_tot.border = thin_border
+    celda_tot.number_format = '"$"#,##0'
+
   for col, width in {"A": 25, "B": 15, "C": 30, "D": 15}.items():
     ws.column_dimensions[col].width = width
 
@@ -446,11 +470,13 @@ def generar_pdf_historial_detallado(historial_detalle, titulo_reporte):
       Spacer(1, 15),
   ]
 
+  total_val = sum(int(item.get("valor", 0) or 0) for item in historial_detalle)
   table_data = [["Paciente", "Fecha", "Estado / Tipo de Viaje", "Valor"]]
   for item in historial_detalle:
     table_data.append(
         [item["nombre"], item["fecha"], item["estado"], f"${item['valor']:,}"]
     )
+  table_data.append(["", "", "TOTAL", f"${total_val:,}"])
 
   t = Table(table_data, colWidths=[150, 90, 200, 100])
   t.setStyle(
@@ -462,9 +488,11 @@ def generar_pdf_historial_detallado(historial_detalle, titulo_reporte):
           ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
           ("FONTSIZE", (0, 0), (-1, 0), 10),
           ("BOTTOMPADDING", (0, 0), (-1, 0), 6),
-          ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#F9F9F9")),
+          ("BACKGROUND", (0, 1), (-1, -2), colors.HexColor("#F9F9F9")),
+          ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#D9E1F2")),
+          ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
           ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D3D3D3")),
-          ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+          ("FONTNAME", (0, 1), (-1, -2), "Helvetica"),
           ("FONTSIZE", (0, 1), (-1, -1), 9),
           ("TOPPADDING", (0, 1), (-1, -1), 5),
           ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
@@ -482,21 +510,7 @@ def generar_excel_planilla_matricial(
   wb = openpyxl.Workbook()
   ws = wb.active
 
-  nombres_meses_dict = {
-      1: "Enero",
-      2: "Febrero",
-      3: "Marzo",
-      4: "Abril",
-      5: "Mayo",
-      6: "Junio",
-      7: "Julio",
-      8: "Agosto",
-      9: "Septiembre",
-      10: "Octubre",
-      11: "Noviembre",
-      12: "Diciembre",
-  }
-  nombre_mes_str = nombres_meses_dict.get(mes_sel, "Mes")
+  nombre_mes_str = NOMBRES_MESES.get(mes_sel, "Mes")
   ws.title = f"Planilla {nombre_mes_str}"
 
   ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
@@ -766,321 +780,3 @@ if menu == "Registrar / Actualizar Viajes":
         ok, err = guardar_paciente_db(
             None,
             nuevo_grupo_val,
-            nuevo_nombre.strip(),
-            nuevo_turno,
-            nuevo_maps.strip(),
-            lista_contactos,
-        )
-        if ok:
-          st.success(f"¡Paciente '{nuevo_nombre}' agregado con éxito!")
-          st.rerun()
-        else:
-          st.error(f"Error al guardar nuevo paciente: {err}")
-
-  fecha_seleccionada = st.date_input("Selecciona la fecha", datetime.now())
-  fecha_str = fecha_seleccionada.strftime("%d/%m/%Y")
-
-  if fecha_seleccionada < date(2026, 10, 14):
-    st.error(
-        "⚠️ Los registros de traslados comienzan a partir del 14 de octubre de"
-        " 2026."
-    )
-  elif fecha_seleccionada.weekday() == 6:
-    st.warning("⚠️ Los domingos no hay servicio programado.")
-  else:
-    if fecha_str not in datos:
-      datos[fecha_str] = {}
-
-    with st.expander(
-        "⚙️ Seleccionar pacientes y turnos de hoy", expanded=False
-    ):
-      st.write("Marca únicamente los pacientes que viajan hoy y ajusta su turno:")
-      for p in todos_pacientes:
-        p_nombre = p["nombre"]
-        p_id = p.get("id", "temp_id")
-        ya_marcado_hoy = p_nombre in datos[fecha_str]
-
-        cols_sel = st.columns([3, 2])
-        seleccionado = cols_sel[0].checkbox(
-            f"{p_nombre} ({p.get('turno', '05:40')})",
-            value=ya_marcado_hoy,
-            key=f"chk_sel_{fecha_str}_{p_id}",
-        )
-        turno_actual_dia = (
-            datos[fecha_str][p_nombre].get("turno_dia", p.get("turno", "05:40"))
-            if ya_marcado_hoy
-            else p.get("turno", "05:40")
-        )
-        idx_turno = (
-            TURNOS_DISPONIBLES.index(turno_actual_dia)
-            if turno_actual_dia in TURNOS_DISPONIBLES
-            else 0
-        )
-        turno_dia = cols_sel[1].selectbox(
-            "Turno",
-            TURNOS_DISPONIBLES,
-            index=idx_turno,
-            key=f"sel_turno_{fecha_str}_{p_id}",
-            label_visibility="collapsed",
-        )
-
-        if seleccionado and not ya_marcado_hoy:
-          info_nuevo = {
-              "ida": False,
-              "vuelta": False,
-              "listo": False,
-              "estado": "Ausente (No viajó)",
-              "valor": 0,
-              "turno_dia": turno_dia,
-          }
-          datos[fecha_str][p_nombre] = info_nuevo
-          guardar_registro_db(fecha_str, p_nombre, info_nuevo)
-          st.rerun()
-        elif not seleccionado and ya_marcado_hoy:
-          del datos[fecha_str][p_nombre]
-          eliminar_registro_db(fecha_str, p_nombre)
-          st.rerun()
-        elif seleccionado and ya_marcado_hoy and turno_dia != turno_actual_dia:
-          datos[fecha_str][p_nombre]["turno_dia"] = turno_dia
-          guardar_registro_db(fecha_str, p_nombre, datos[fecha_str][p_nombre])
-          st.rerun()
-
-    pacientes_dia = datos[fecha_str]
-
-    def esta_finalizado(p_nombre):
-      info = pacientes_dia.get(p_nombre, {})
-      return (info.get("ida", False) and info.get("vuelta", False)) or info.get(
-          "listo", False
-      )
-
-    pendientes_totales = sum(
-        1 for nom in pacientes_dia if not esta_finalizado(nom)
-    )
-    st.metric(label="👥 Pacientes Pendientes Hoy", value=pendientes_totales)
-
-    if not pacientes_dia:
-      st.info("No hay pacientes asignados para esta fecha.")
-    else:
-      for turno in TURNOS_DISPONIBLES:
-        lista_turno = [
-            (nombre, info)
-            for nombre, info in pacientes_dia.items()
-            if info.get("turno_dia", "05:40") == turno
-        ]
-        if not lista_turno:
-          continue
-        lista_turno.sort(
-            key=lambda item: (1 if item[1].get("listo", False) else 0, item[0])
-        )
-        st.subheader(f"🕒 Turno {turno}")
-        for nombre, info in lista_turno:
-          pac_meta = next(
-              (x for x in todos_pacientes if x["nombre"] == nombre), {}
-          )
-          p_id = pac_meta.get("id", nombre)
-          reg_ida = bool(info.get("ida", False))
-          reg_vuelta = bool(info.get("vuelta", False))
-          is_listo = bool(info.get("listo", False))
-
-          with st.container(border=True):
-            estado_icono = (
-                "🟢"
-                if (reg_ida and reg_vuelta)
-                else ("🟡" if (reg_ida or reg_vuelta or is_listo) else "⚪")
-            )
-            finalizado_txt = " *[Finalizado]*" if is_listo else ""
-            st.markdown(f"**{estado_icono} {nombre}**{finalizado_txt}")
-
-            links_html = ""
-            maps_link = pac_meta.get("maps_link", "")
-            if maps_link:
-              links_html += (
-                  f'<a class="chip-link" href="{maps_link}"'
-                  ' target="_blank">📍 Maps</a>'
-              )
-            for c in normalizar_contactos(pac_meta.get("contactos", [])):
-              num = c.get("numero", "")
-              rel = c.get("relacion", "Tel")
-              if num:
-                links_html += (
-                    f'<a class="chip-link" href="tel:{num}">📞 {rel}:'
-                    f" {num}</a>"
-                )
-            if links_html:
-              st.markdown(links_html, unsafe_allow_html=True)
-
-            col_b1, col_b2, col_b3 = st.columns([2.2, 2.2, 1.6])
-
-            label_ida = "✅ Ida" if reg_ida else "❌ Ida"
-            if col_b1.button(
-                label_ida,
-                key=f"t_{turno}_i_{p_id}_{fecha_str}",
-                use_container_width=True,
-                disabled=is_listo,
-            ):
-              info["ida"] = not reg_ida
-              actualizar_valores_paciente(info)
-              guardar_registro_db(fecha_str, nombre, info)
-              st.rerun()
-
-            label_vuelta = "✅ Vuelta" if reg_vuelta else "❌ Vuelta"
-            if col_b2.button(
-                label_vuelta,
-                key=f"t_{turno}_v_{p_id}_{fecha_str}",
-                use_container_width=True,
-                disabled=is_listo,
-            ):
-              info["vuelta"] = not reg_vuelta
-              actualizar_valores_paciente(info)
-              guardar_registro_db(fecha_str, nombre, info)
-              st.rerun()
-
-            if not is_listo:
-              if col_b3.button(
-                  "🏁 Fin",
-                  key=f"t_{turno}_f_{p_id}_{fecha_str}",
-                  use_container_width=True,
-              ):
-                info["listo"] = True
-                guardar_registro_db(fecha_str, nombre, info)
-                st.rerun()
-            else:
-              if col_b3.button(
-                  "🔄 Abrir",
-                  key=f"t_{turno}_r_{p_id}_{fecha_str}",
-                  use_container_width=True,
-              ):
-                info["listo"] = False
-                guardar_registro_db(fecha_str, nombre, info)
-                st.rerun()
-
-            st.caption(f"{info.get('estado', '')} — ${info.get('valor', 0):,}")
-
-      datos_dia_export = {fecha_str: pacientes_dia}
-      excel_diario = generar_excel_bytes(datos_dia_export, es_diario=True)
-      st.download_button(
-          "📥 Descargar Excel Diario",
-          data=excel_diario,
-          file_name=f"traslados_{fecha_str.replace('/', '-')}.xlsx",
-          mime=(
-              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          ),
-          use_container_width=True,
-      )
-
-elif menu == "Resumen Mensual":
-  st.subheader("📊 Resumen Mensual")
-  hoy = date.today()
-  col_m, col_a = st.columns(2)
-  mes_sel = col_m.selectbox(
-      "Mes",
-      list(range(1, 13)),
-      index=hoy.month - 1,
-      format_func=lambda m: calendar.month_name[m],
-  )
-  anio_sel = col_a.number_input(
-      "Año", min_value=2026, max_value=2035, value=max(2026, hoy.year), step=1
-  )
-
-  datos_mes = {}
-  total_mes = 0
-  for f_str, pacs in datos.items():
-    try:
-      dt_f = datetime.strptime(f_str, "%d/%m/%Y").date()
-      if dt_f.year == anio_sel and dt_f.month == mes_sel:
-        datos_mes[f_str] = pacs
-        for _, info in pacs.items():
-          total_mes += int(info.get("valor", 0) or 0)
-    except ValueError:
-      continue
-
-  st.metric("Recaudación del Mes", f"${total_mes:,}")
-  if datos_mes:
-    excel_mes = generar_excel_bytes(datos_mes, es_diario=False)
-    st.download_button(
-        "📥 Descargar Excel Mensual",
-        data=excel_mes,
-        file_name=f"resumen_{mes_sel:02d}_{anio_sel}.xlsx",
-        mime=(
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        ),
-        use_container_width=True,
-    )
-  else:
-    st.info("No hay registros para el mes seleccionado.")
-
-elif menu == "Historial de Pacientes":
-  st.subheader("📂 Historial de Pacientes")
-  nombres_pac = [p["nombre"] for p in todos_pacientes]
-  if not nombres_pac:
-    st.info("No hay pacientes cargados.")
-  else:
-    pac_sel = st.selectbox("Selecciona un paciente", nombres_pac)
-    detalle = []
-    for f_str, pacs in sorted(
-        datos.items(), key=lambda x: datetime.strptime(x[0], "%d/%m/%Y")
-    ):
-      if pac_sel in pacs:
-        info = pacs[pac_sel]
-        detalle.append({
-            "nombre": pac_sel,
-            "fecha": f_str,
-            "estado": info.get("estado", ""),
-            "valor": int(info.get("valor", 0) or 0),
-        })
-
-    if detalle:
-      st.dataframe(detalle, use_container_width=True, hide_index=True)
-      c_ex, c_pd = st.columns(2)
-      c_ex.download_button(
-          "📥 Excel",
-          data=generar_excel_historial_detallado(detalle),
-          file_name=f"historial_{pac_sel.replace(' ', '_')}.xlsx",
-          mime=(
-              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          ),
-          use_container_width=True,
-      )
-      c_pd.download_button(
-          "📄 PDF",
-          data=generar_pdf_historial_detallado(
-              detalle, f"Historial de {pac_sel}"
-          ),
-          file_name=f"historial_{pac_sel.replace(' ', '_')}.pdf",
-          mime="application/pdf",
-          use_container_width=True,
-      )
-    else:
-      st.info("Este paciente no tiene viajes registrados aún.")
-
-elif menu == "Planilla Matricial":
-  st.subheader("📅 Planilla Matricial Mensual")
-  hoy = date.today()
-  col_m, col_a = st.columns(2)
-  mes_sel = col_m.selectbox(
-      "Mes",
-      list(range(1, 13)),
-      index=hoy.month - 1,
-      format_func=lambda m: calendar.month_name[m],
-      key="mat_mes",
-  )
-  anio_sel = col_a.number_input(
-      "Año",
-      min_value=2026,
-      max_value=2035,
-      value=max(2026, hoy.year),
-      step=1,
-      key="mat_anio",
-  )
-
-  excel_mat = generar_excel_planilla_matricial(
-      datos, todos_pacientes, int(anio_sel), int(mes_sel)
-  )
-  st.download_button(
-      "📥 Descargar Planilla Matricial (.xlsx)",
-      data=excel_mat,
-      file_name=f"planilla_matricial_{mes_sel:02d}_{anio_sel}.xlsx",
-      mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      type="primary",
-      use_container_width=True,
-  )
